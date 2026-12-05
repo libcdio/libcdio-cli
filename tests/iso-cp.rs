@@ -36,3 +36,22 @@ fn extract_iso9660() {
     let gpl = fs::read_to_string("COPYING").unwrap();
     output.assert(gpl);
 }
+
+static ROCK_RIDGE_FILE: &str = "tests/data/rock-ridge.iso";
+#[cfg(unix)]
+#[test]
+fn preserves_rock_ridge_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let output = NamedTempFile::new("out").unwrap();
+    cmd()
+        .arg(ROCK_RIDGE_FILE)
+        .arg("COPYING")
+        .arg(output.path())
+        .assert()
+        .success();
+
+    // COPYING is `-r--r--r--` in the image.
+    let mode = fs::metadata(output.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o444);
+}
