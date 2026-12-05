@@ -79,5 +79,20 @@ fn iso9660_extract(iso: &Iso, source: String, output: &mut File) -> Result<()> {
 
     io::copy(&mut entry.reader(), output)?;
 
+    // Restore the permission bits stored in the Rock Ridge attributes.
+    // Only regular files for now; the setuid/setgid/sticky bits are not restored.
+    #[cfg(unix)]
+    {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+
+        if let Some(rock) = entry.rock_ridge()
+            && rock.mode.file_type().is_none_or(|t| t.is_regular_file())
+        {
+            output
+                .set_permissions(Permissions::from_mode(rock.mode.mode() & 0o777))
+                .context("could not set output file permissions")?;
+        }
+    }
+
     Ok(())
 }
