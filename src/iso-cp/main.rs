@@ -15,7 +15,11 @@
 // You should have received a copy of the GNU General Public License
 // along with libcdio-cli. If not, see <https://www.gnu.org/licenses/>.
 
-use std::{fs::File, io, path::PathBuf};
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -43,15 +47,14 @@ fn main() -> Result<()> {
     } else {
         cli.destination
     };
-    let mut output = File::create(output).context("could not create output file")?;
 
     let iso_err = match Iso::new(image.clone()) {
-        Ok(iso) => return iso9660_extract(&iso, cli.source, &mut output),
+        Ok(iso) => return iso9660_extract(&iso, cli.source, &output),
         Err(err) => err,
     };
 
     match Udf::new(image) {
-        Ok(udf) => udf_extract(&udf, cli.source, &mut output),
+        Ok(udf) => udf_extract(&udf, cli.source, &output),
         Err(udf_err) => bail!(
             "could not open file as ISO 9660 or UDF\n ISO error: {iso_err:?}\nUDF error: {udf_err:?}",
         ),
@@ -59,25 +62,39 @@ fn main() -> Result<()> {
 }
 
 /// Extract given file from a UDF image.
-fn udf_extract(udf: &Udf, source: String, output: &mut File) -> Result<()> {
+fn udf_extract(udf: &Udf, source: String, output: &Path) -> Result<()> {
     let entry = udf.entry(source)?;
     if entry.is_dir() {
         bail!("copying directories is currently not supported");
     }
 
-    io::copy(&mut entry.reader(), output)?;
+    let mut output = File::create(output).context("could not create output file")?;
+    io::copy(&mut entry.reader(), &mut output)?;
 
     Ok(())
 }
 
 /// Extract given file from an ISO 9660 image.
-fn iso9660_extract(iso: &Iso, source: String, output: &mut File) -> Result<()> {
+fn iso9660_extract(iso: &Iso, source: String, output: &Path) -> Result<()> {
     let entry = iso.entry(source)?;
     if entry.is_dir() {
         bail!("copying directories is currently not supported");
     }
 
-    io::copy(&mut entry.reader(), output)?;
+    // Recreate Rock Ridge symbolic links as symbolic links.
+    #[cfg(unix)]
+    {
+        if let Some(rock) = entry.rock_ridge()
+            && let Some(target) = &rock.symlink_to
+        {
+            std::os::unix::fs::symlink(target, output)
+                .with_context(|| format!("could not create symlink at {}", output.display()))?;
+            return Ok(());
+        }
+    }
+
+    let mut output = File::create(output).context("could not create output file")?;
+    io::copy(&mut entry.reader(), &mut output)?;
 
     // Restore the permission bits stored in the Rock Ridge attributes.
     // Only regular files for now; the setuid/setgid/sticky bits are not restored.
