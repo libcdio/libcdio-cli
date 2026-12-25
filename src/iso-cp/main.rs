@@ -87,6 +87,10 @@ fn iso9660_extract(iso: &Iso, source: String, output: &Path) -> Result<()> {
         if let Some(rock) = entry.rock_ridge()
             && let Some(target) = &rock.symlink_to
         {
+            if output.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+                std::fs::remove_file(output)
+                    .with_context(|| format!("could not replace {}", output.display()))?;
+            }
             std::os::unix::fs::symlink(target, output)
                 .with_context(|| format!("could not create symlink at {}", output.display()))?;
             return Ok(());

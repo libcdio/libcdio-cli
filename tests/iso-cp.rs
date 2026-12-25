@@ -89,3 +89,21 @@ fn missing_source_creates_no_output() {
 
     assert!(!output.path().exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn replaces_existing_destination_with_symlink() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let dest = dir.path().join("Copy2");
+    fs::write(&dest, "stale").unwrap();
+
+    cmd()
+        .arg("tests/data/rock-ridge.iso")
+        .arg("Copy2")
+        .arg(&dest)
+        .assert()
+        .success();
+
+    let link = fs::read_link(&dest).unwrap();
+    assert_eq!(link.to_str().unwrap(), "COPYING");
+}
