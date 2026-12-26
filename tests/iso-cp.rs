@@ -55,3 +55,55 @@ fn preserves_rock_ridge_permissions() {
     let mode = fs::metadata(output.path()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o444);
 }
+
+#[cfg(unix)]
+#[test]
+fn recreates_rock_ridge_symlink() {
+    let output = NamedTempFile::new("link").unwrap();
+    cmd()
+        .arg(ROCK_RIDGE_FILE)
+        .arg("Copy2")
+        .arg(output.path())
+        .assert()
+        .success();
+
+    // `Copy2 -> COPYING` in the image. The link is dangling here, so
+    // inspect it without following.
+    let meta = fs::symlink_metadata(output.path()).unwrap();
+    assert!(meta.file_type().is_symlink());
+    assert_eq!(
+        fs::read_link(output.path()).unwrap().to_str(),
+        Some("COPYING")
+    );
+}
+
+#[test]
+fn missing_source_creates_no_output() {
+    let output = NamedTempFile::new("out").unwrap();
+    cmd()
+        .arg(ROCK_RIDGE_FILE)
+        .arg("no-such-file")
+        .arg(output.path())
+        .assert()
+        .failure();
+
+    assert!(!output.path().exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn replaces_existing_destination_with_symlink() {
+    let dir = assert_fs::TempDir::new().unwrap();
+    let dest = dir.path().join("Copy2");
+    fs::write(&dest, "stale").unwrap();
+
+    cmd()
+        .arg("tests/data/rock-ridge.iso")
+        .arg("Copy2")
+        .arg(&dest)
+        .assert()
+        .success();
+
+    let link = fs::read_link(&dest).unwrap();
+    assert_eq!(link.to_str().unwrap(), "COPYING");
+}
